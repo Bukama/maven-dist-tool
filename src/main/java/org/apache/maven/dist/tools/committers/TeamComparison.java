@@ -31,22 +31,27 @@ import org.apache.maven.model.Developer;
 
 /**
  * Compare the members of the Apache LDAP groups with the team list of the Maven parent POM and the known GitHub
- * accounts.
+ * accounts, and check the order of the team list.
  *
  * @param missingInPom members of a LDAP group, which are not listed in the POM, or PMC members not listed as such
  * @param notInLdap persons listed as PMC member or committer in the POM, but not member of the LDAP group
  * @param emeritusInLdap persons listed as emeritus in the POM, but still member of a LDAP group
  * @param missingGithubAccounts members of a LDAP group without an entry in the list of GitHub accounts
  * @param githubAccountsNotInLdap entries in the list of GitHub accounts, which are not member of a LDAP group
+ * @param wrongOrder entries in the POM, which have to be moved to get the expected order: by role, then by Apache id
  */
 record TeamComparison(
         List<Member> missingInPom,
         List<Member> notInLdap,
         List<Member> emeritusInLdap,
         List<Member> missingGithubAccounts,
-        List<Member> githubAccountsNotInLdap) {
+        List<Member> githubAccountsNotInLdap,
+        List<Member> wrongOrder) {
 
     private static final String NONE = "-";
+
+    private static final Comparator<Developer> POM_ORDER =
+            Comparator.comparingInt(TeamComparison::roleRank).thenComparing(Developer::getId);
 
     /**
      * Person with a difference between LDAP and the POM or the GitHub accounts.
@@ -54,19 +59,24 @@ record TeamComparison(
      * @param id the Apache id
      * @param name the name
      * @param ldapGroup the most privileged LDAP group
-     * @param details the role in the POM or the GitHub account, depending on the list
+     * @param details the role in the POM, the GitHub account or the expected position, depending on the list
      */
     record Member(String id, String name, String ldapGroup, String details) {}
 
     static TeamComparison of(
-            Collection<Committer> ldapMembers, Collection<Developer> pomMembers, Map<String, String> githubAccounts) {
+            Collection<Committer> ldapMembers, List<Developer> pomMembers, Map<String, String> githubAccounts) {
         Map<String, Committer> ldap =
                 ldapMembers.stream().collect(Collectors.toMap(Committer::id, Function.identity()));
         Map<String, Developer> pom =
                 pomMembers.stream().collect(Collectors.toMap(Developer::getId, Function.identity(), (a, b) -> a));
 
         TeamComparison result = new TeamComparison(
-                new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
+                new ArrayList<>(),
+                new ArrayList<>(),
+                new ArrayList<>(),
+                new ArrayList<>(),
+                new ArrayList<>(),
+                wrongOrder(pomMembers, ldap));
 
         for (Committer committer : ldap.values()) {
             Developer developer = pom.get(committer.id());
@@ -102,6 +112,61 @@ record TeamComparison(
         result.missingGithubAccounts.sort(byId);
         result.githubAccountsNotInLdap.sort(byId);
         return result;
+    }
+
+    /**
+     * Find the smallest set of entries to move, so that a single misplaced entry does not affect its neighbours: these
+     * are all entries not belonging to the longest subsequence which is already sorted.
+     */
+    private static List<Member> wrongOrder(List<Developer> developers, Map<String, Committer> ldap) {
+        int size = developers.size();
+        // length of the longest sorted subsequence starting at the given index, and the index of its next entry
+        int[] length = new int[size];
+        int[] next = new int[size];
+        int start = size;
+        for (int i = size - 1; i >= 0; i--) {
+            length[i] = 1;
+            next[i] = size;
+            for (int j = i + 1; j < size; j++) {
+                if (length[j] + 1 > length[i] && POM_ORDER.compare(developers.get(i), developers.get(j)) <= 0) {
+                    length[i] = length[j] + 1;
+                    next[i] = j;
+                }
+            }
+            if (start == size || length[i] >= length[start]) {
+                start = i;
+            }
+        }
+
+        List<Developer> sorted = developers.stream().sorted(POM_ORDER).toList();
+        List<Member> result = new ArrayList<>();
+        int expected = start;
+        for (int i = 0; i < size; i++) {
+            if (i == expected) {
+                expected = next[i];
+            } else {
+                Developer developer = developers.get(i);
+                int position = sorted.indexOf(developer);
+                result.add(new Member(
+                        developer.getId(),
+                        developer.getName(),
+                        ldapGroup(ldap.get(developer.getId())),
+                        position == 0
+                                ? "first entry"
+                                : "after " + sorted.get(position - 1).getId()));
+            }
+        }
+        return result;
+    }
+
+    private static int roleRank(Developer developer) {
+        if (isEmeritus(developer)) {
+            return 3;
+        }
+        if (developer.getRoles().contains("PMC Chair")) {
+            return 0;
+        }
+        return isPmc(developer) ? 1 : 2;
     }
 
     private static boolean isPmc(Developer developer) {

@@ -30,7 +30,7 @@ Results are displayed in 5 reports:
 
 * [Check Index page][3] report, for checks about index pages,
 
-* [Check Team List][13] report, for checks about the team list in the Maven parent POM and the GitHub accounts of the committers against the Apache LDAP groups,
+* [Check Team List][13] report, for checks about the team list in the Maven parent POM and the GitHub accounts of the committers against the Apache LDAP groups, and about the order of the team list,
 
 * [Check Errors][8] report, to display errors found in previous checks.
 

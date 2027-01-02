@@ -38,7 +38,7 @@ class TeamComparisonTest {
 
     private static TeamComparison pomDifferences(
             List<Member> missingInPom, List<Member> notInLdap, List<Member> emeritusInLdap) {
-        return new TeamComparison(missingInPom, notInLdap, emeritusInLdap, List.of(), List.of());
+        return new TeamComparison(missingInPom, notInLdap, emeritusInLdap, List.of(), List.of(), List.of());
     }
 
     private static TeamComparison compare(Committer committer, String pomRole) {
@@ -49,8 +49,16 @@ class TeamComparisonTest {
     }
 
     private static Developer developer(String role) {
+        return developer("id", role);
+    }
+
+    private static List<Member> wrongOrder(Developer... developers) {
+        return TeamComparison.of(List.of(), List.of(developers), Map.of()).wrongOrder();
+    }
+
+    private static Developer developer(String id, String role) {
         Developer developer = new Developer();
-        developer.setId("id");
+        developer.setId(id);
         developer.setName("POM name");
         developer.addRole(role);
         return developer;
@@ -118,5 +126,49 @@ class TeamComparisonTest {
         assertThat(comparison.githubAccountsNotInLdap())
                 .containsExactly(new Member("id", "POM name", "-", "account"), new Member("other", "-", "-", "-"));
         assertThat(comparison.missingGithubAccounts()).isEmpty();
+    }
+
+    @Test
+    void correctOrder() {
+        assertThat(wrongOrder(
+                        developer("z", "PMC Chair"),
+                        developer("b", "PMC Member"),
+                        developer("y", "PMC Member"),
+                        developer("a", "Committer"),
+                        developer("x", "Committer"),
+                        developer("c", "Emeritus"),
+                        developer("d", "Emeritus")))
+                .isEmpty();
+    }
+
+    @Test
+    void wrongOrderWithinRole() {
+        // only the misplaced entry is reported, whether it is too late or too early
+        assertThat(wrongOrder(
+                        developer("a", "Committer"),
+                        developer("c", "Committer"),
+                        developer("d", "Committer"),
+                        developer("b", "Committer"),
+                        developer("e", "Emeritus")))
+                .containsExactly(new Member("b", "POM name", "-", "after a"));
+        assertThat(wrongOrder(
+                        developer("d", "Committer"),
+                        developer("a", "Committer"),
+                        developer("b", "Committer"),
+                        developer("c", "Committer")))
+                .containsExactly(new Member("d", "POM name", "-", "after c"));
+    }
+
+    @Test
+    void wrongOrderOfRoles() {
+        assertThat(wrongOrder(
+                        developer("a", "PMC Member"),
+                        developer("b", "PMC Member"),
+                        developer("c", "PMC Chair"),
+                        developer("d", "Emeritus"),
+                        developer("e", "Committer"),
+                        developer("f", "Committer")))
+                .containsExactly(
+                        new Member("c", "POM name", "-", "first entry"), new Member("d", "POM name", "-", "after f"));
     }
 }

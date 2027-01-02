@@ -42,7 +42,7 @@ import org.codehaus.plexus.util.xml.pull.XmlPullParserException;
 
 /**
  * Check that the team list of the Maven parent POM and the list of GitHub accounts are consistent with the Apache LDAP
- * groups (= the official ASF reference).
+ * groups (= the official ASF reference), and that the team list is sorted.
  */
 @Mojo(name = "check-team-list", requiresProject = false)
 public class CheckTeamListReport extends AbstractMavenReport {
@@ -60,6 +60,8 @@ public class CheckTeamListReport extends AbstractMavenReport {
     private static final String POM_ROLE = "Role in POM";
 
     private static final String GITHUB_ACCOUNT = "GitHub account";
+
+    private static final String EXPECTED_POSITION = "Expected position";
 
     private static final String LDAP_GROUP_URL = "https://people.apache.org/committers-by-project.html#";
 
@@ -161,6 +163,13 @@ public class CheckTeamListReport extends AbstractMavenReport {
                     IconsUtils::success,
                     GITHUB_ACCOUNT,
                     comparison.githubAccountsNotInLdap());
+            renderMembers(
+                    "POM entries in wrong order",
+                    "The entries in the POM must be sorted by role (PMC Chair, PMC Member, Committer, Emeritus) and "
+                            + "within the same role alphabetically by ID.",
+                    IconsUtils::error,
+                    EXPECTED_POSITION,
+                    comparison.wrongOrder());
             endSection();
         }
 
@@ -230,6 +239,7 @@ public class CheckTeamListReport extends AbstractMavenReport {
 
     @Override
     public String getDescription(Locale locale) {
-        return "Verification of the team list in the Maven parent POM and the GitHub accounts against the Apache LDAP groups";
+        return "Verification of the team list in the Maven parent POM and the GitHub accounts against the Apache LDAP groups"
+                + " and of the order of the team list";
     }
 }
